@@ -36,6 +36,8 @@
     "auth/network-request-failed": "Sin conexión. Inténtalo cuando tengas internet.", "auth/too-many-requests": "Demasiados intentos. Espera un poco."
   };
   const say = e => MSG[e && e.code] || ("No se ha podido: " + ((e && e.message) || e));
+  MSG["auth/missing-email"] = "Escribe tu correo."; MSG["auth/operation-not-allowed"] = "En Firebase falta activar el acceso con correo y contraseña (Authentication → Método de acceso).";
+  MSG["auth/configuration-not-found"] = "En Firebase falta activar Authentication (Authentication → Comenzar → Correo/contraseña).";
 
   function draw() {
     if (!cfg.apiKey) { btn.textContent = "☁ Sin configurar"; return; }
@@ -51,12 +53,19 @@
       });
     modal(`<h3 style="margin:0">Guardar tu progreso en la nube</h3>
       <p style="margin:0" class="muted">Entra con el mismo correo en el móvil y en el ordenador y tendrás el mismo progreso en los dos.</p>
-      <input type="email" id="clE" autocomplete="username" placeholder="Correo">
+      <input type="email" id="clE" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" inputmode="email" placeholder="Correo">
       <input type="password" id="clP" autocomplete="current-password" placeholder="Contraseña (mínimo 6)">
       <div class="row"><button class="btn primary" data-in>Entrar</button><button class="btn" data-up>Crear cuenta</button></div>
       <button class="cl-link" data-rs>He olvidado la contraseña</button><div class="cl-err"></div>`, (b, close) => {
         const E = b.querySelector("#clE"), Pw = b.querySelector("#clP"), err = b.querySelector(".cl-err");
-        const go = fn => async () => { err.textContent = ""; try { await fn(E.value.trim(), Pw.value); close(); } catch (e) { err.textContent = say(e); } };
+        const go = fn => async () => {
+          err.style.color = ""; err.textContent = "";
+          const em = E.value.replace(/\s+/g, "").toLowerCase(), pw = Pw.value;
+          if (!em) { err.textContent = "Escribe tu correo."; E.focus(); return; }
+          if (!/^[^@]+@[^@]+\.[a-z]{2,}$/.test(em)) { err.textContent = "Revisa el correo: tiene que ser del tipo nombre@gmail.com (sin espacios ni tildes)."; E.focus(); return; }
+          if (pw.length < 6) { err.textContent = "La contraseña debe tener al menos 6 caracteres."; Pw.focus(); return; }
+          try { await fn(em, pw); close(); } catch (e) { err.textContent = say(e) + (e && e.code ? " (" + e.code + ")" : ""); }
+        };
         b.querySelector("[data-in]").onclick = go((e, p) => auth.signInWithEmailAndPassword(e, p));
         b.querySelector("[data-up]").onclick = go((e, p) => auth.createUserWithEmailAndPassword(e, p));
         Pw.onkeydown = e => { if (e.key === "Enter") b.querySelector("[data-in]").click(); };
@@ -76,7 +85,10 @@
     try { await ref().set({ json: JSON.stringify(P.get()), email: user.email, t: firebase.firestore.FieldValue.serverTimestamp() }); P.setSync("guardado en la nube"); }
     catch (e) { P.setSync("pendiente de subir (sin conexión)"); }
   }
-  window.__procopCloud = { onSave() { if (!user || !ready) return; clearTimeout(pushT); pushT = setTimeout(push, 2000); } };
+  const imgRef = id => db.doc("users/" + user.uid + "/procop/img_" + String(id).replace(/[^\w.-]/g, "_"));
+  window.__procopCloud = { onSave() { if (!user || !ready) return; clearTimeout(pushT); pushT = setTimeout(push, 2000); },
+    async putImg(id, data) { if (!user) return false; try { if (data) await imgRef(id).set({ data, t: Date.now() }); else await imgRef(id).delete(); return true; } catch (e) { return false; } },
+    async getImg(id) { if (!user) return null; try { const s = await imgRef(id).get(); return s.exists ? s.data().data : null; } catch (e) { return null; } } };
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && user && ready) pull(); else if (document.visibilityState === "hidden" && user && ready) push(); });
   window.addEventListener("online", () => { if (user && ready) push(); });
 
