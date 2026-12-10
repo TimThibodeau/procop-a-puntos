@@ -414,6 +414,7 @@ function mergeProg(r){let n=0;
   if(r&&r.plan){const wasEmpty=!prog.plan||!prog.plan.ptr;const p=plan(),q=r.plan;if(wasEmpty)p.ptr={};p.since=p.since||{};p.log=p.log||{};
     const qp=Object.assign({},q.ptr||{});let qv=q.vlog||[],qpart=q.part;if(!q.v2&&qp.procop!=null){const c=codeOf(OLD_PROCOP[qp.procop%OLD_PROCOP.length]);const ni=TRACKS.procop.items.findIndex(x=>codeOf(x)===c);qp.procop=ni<0?0:ni}
     else if(!q.v3&&qp.procop!=null){const op=qp.procop;qp.procop=v3Map(op,true);qv=qv.map(z=>({...z,i:v3Map(z.i,false)}));if(qpart&&qpart.i>=0)qpart={...qpart,i:qpart.i===op?qp.procop:v3Map(qpart.i,false)}}
+    if(!q.ivt2&&qp.ivt!=null)qp.ivt=ivtMap(qp.ivt);
     Object.entries(qp).forEach(([k,v])=>{if((p.ptr[k]||0)<v){p.ptr[k]=v;n++}});
     Object.entries(q.since||{}).forEach(([k,v])=>{if((p.since[k]||0)<v)p.since[k]=v});
     Object.entries(q.log||{}).forEach(([d,v])=>{const mine=p.log[d];if(!mine||(v.last||0)>(mine.last||0)){p.log[d]=v;n++}});
@@ -1977,7 +1978,7 @@ const TRACKS={
     "Equipo 2: plantilla + 1.01, 1.03, 1.05","Equipo 2: 1.06, 1.07, 3.01, 3.03","Equipo AMB (8 listas)","Equipo VA (6 listas)",
     "BC VA + BC UEX","BC BNL + BZ BNL","Equipo FSV + Equipos BUP B","Otros: Equipo PMA, AGT, zapadores forestal"]},
   procop:{name:"PROCOP / planes",time:"2 h",loop:true,items:["VEST","1.01","1.02","1.11","1.03","1.05","1.06","1.07","3.01","3.02","3.03","3.08","5.01","PTE","PAM IF","PAM IN"]},
-  ivt:{name:"IVASPE: vuelta de temas",time:"1 h",loop:true,items:["E21 · Rescate en accidentes de tráfico","E14 · Incendios de interiores","E31 · MMPP","E19 · Incendios forestales","E30 + E33 · Riesgo eléctrico y gases","E23 · Rescate en ascensores","E10 · EPIs y ERA","E16 + E18 · Industriales y ventilación","E20 · Rescate en altura","E22 · Rescate acuático, animales e inundaciones","E13 · Mecanismos de extinción","E12 + E32 · Teoría del fuego y radiológico","E9 · Equipamiento operativo","E25 · Psicología de emergencias"]},
+  ivt:{name:"IVASPE: vuelta de temas",time:"1 h",loop:true,items:["E3 · Ley 7/2011 SPEIS", "E6 · Hidráulica", "E7 · Comunicaciones", "E8 · Vehículos de SPEIS", "E9 · Equipamiento operativo", "E10 · EPIs y EPRs", "E11 · RD 485, 486, 1215, 773", "E12 · La materia. Teoría del fuego", "E13 · Mecanismos de extinción", "E14 · Incendio interiores", "E15 · Intervención incendios urbanos", "E16 · Incendios industriales", "E17 · Incendio túneles", "E18 · Ventilación", "E19 · Incendios forestales", "E20 · Rescate altura", "E21 · Rescate accidentes de tráfico", "E22 · Rescate acuático y animales", "E23 · Rescate en ascensores", "E24 · Emergencias sanitarias", "E25 · Psicología de emergencias", "E26 · Edificación", "E27 · DBSI Código Técnico Edificación", "E28 · RIPCI", "E29 · Edificación 2", "E30 · Riesgo eléctrico", "E31 · MMPP", "E32 · Riesgo radiológico", "E33 · Instalaciones gases"]},
   san:{name:"Sanitario IVASPE",time:"20 min",loop:true,loopFrom:9,items:[
     "Leer cap. 1-3","Leer cap. 4 (RCP adulto y OVACE)","Leer cap. 5 (RCP infantil)","Leer cap. 6 (DESA)","Leer cap. 7-8 (ventilación, hemorragias)",
     "Leer cap. 9 (trauma, X-ABCDE)","Leer cap. 10-11","Leer cap. 12 (quemaduras)","Leer cap. 13 (múltiples víctimas)",
@@ -1988,12 +1989,15 @@ const XP={repaso:30,func:25,calle:15,psico:15,procop:25,ivt:20,rapido:15,san:10,
 const RANKS=[[0,"Aspirante"],[300,"Opositor"],[800,"Bombero en prácticas"],[1600,"Bombero"],[2800,"Bombero conductor"],[4500,"Cabo"],[7000,"Sargento"],[10000,"Suboficial"],[14000,"Oficial"]];
 const OLD_PROCOP=["3.01","3.02","3.03","3.08","5.01","5.01: esquemas de comunicaciones","1.11","1.01","1.02","1.03","1.05","1.06","1.07","PAM IF: grupos locales, niveles, situaciones","Vestuario: equipamientos 0 a 8","PTE: órganos, unidades básicas, situaciones","PAM IN: órganos, fases y situaciones","Medidas de seguridad: todas, a folio"];
 // v3: "VEST" (vestuario + movilización) pasa a ser el primero de la vuelta (de 15 a 16 temas). Reubica índices antiguos.
+// ivt2: la vuelta IVASPE pasa a seguir el orden de la hoja (E3…E33, un tema por casilla) y arranca en E3. Lo ya estudiado conserva su fecha.
+const ivtMap=()=>0;
 const v3Map=(i,isPtr)=>{const v=Math.floor(i/15),pos=i%15;return isPtr&&pos===0?v*16:v*16+pos+1};
-function plan(){const fresh=!prog.plan||!prog.plan.ptr;const p=prog.plan=prog.plan||{};p.ptr=p.ptr||{func:9,procop:4,san:9};if(fresh){p.v2=1;p.v3=1}p.since=p.since||{};p.log=p.log||{};p.vlog=p.vlog||[];p.vstarts=p.vstarts||{};
+function plan(){const fresh=!prog.plan||!prog.plan.ptr;const p=prog.plan=prog.plan||{};p.ptr=p.ptr||{func:9,procop:4,san:9};if(fresh){p.v2=1;p.v3=1;p.ivt2=1}p.since=p.since||{};p.log=p.log||{};p.vlog=p.vlog||[];p.vstarts=p.vstarts||{};
   if(!p.v2){ // nuevo orden de la vuelta: se mantiene el PROCOP por el que ibas
     const it=TRACKS.procop.items,old=OLD_PROCOP[(p.ptr.procop||0)%OLD_PROCOP.length],c=codeOf(old);const ni=it.findIndex(x=>codeOf(x)===c);p.ptr.procop=ni<0?0:ni;p.v2=1;p.v3=1}
   if(!p.v3){const op=p.ptr.procop||0;p.ptr.procop=v3Map(op,true);p.vlog=p.vlog.map(z=>({...z,i:v3Map(z.i,false)}));
     if(p.part&&p.part.i>=0)p.part={...p.part,i:p.part.i===op?p.ptr.procop:v3Map(p.part.i,false)};p.v3=1}
+  if(!p.ivt2){if(p.ptr.ivt!=null)p.ptr.ivt=ivtMap(p.ptr.ivt);p.ivt2=1}
   return p}
 const PL=()=>TRACKS.procop.items.length;
 const dayDiff=(a,b)=>Math.round((day0(b)-day0(a))/864e5);
@@ -2341,7 +2345,7 @@ function roundTable(tr){
   const p=plan(),t=TRACKS[tr],L_=t.items.length,ptr=p.ptr[tr]||0,n=Math.floor(ptr/L_)+1,doneN=ptr%L_,log=p.log,f=x=>x?new Date(x).toLocaleDateString("es-ES",{day:"numeric",month:"short"}):"—";
   const codesOf=it=>tr==="procop"?[codeOf(it)].filter(Boolean):(it.match(/E\d+/g)||[]);
   const listsOf=it=>{const cs=codesOf(it);return L.filter(l=>visible(l)&&(tr==="procop"?cs.includes(l.code):cs.includes(l.etema)))};
-  const studied=it=>{let last=0;Object.entries(log).forEach(([k,l])=>{const v=l[tr],pv=tr==="procop"&&l.procopP?l.procopP.c:null;if((v&&String(v).split(" + ").includes(it))||pv===it){const x=new Date(k+"T12:00").getTime();if(x>last)last=x}});return last};
+  const studied=it=>{let last=0;Object.entries(log).forEach(([k,l])=>{const v=l[tr],pv=tr==="procop"&&l.procopP?l.procopP.c:null;if((v&&(tr==="ivt"?(String(v).match(/E\d+/g)||[]).some(c=>codesOf(it).includes(c)):String(v).split(" + ").includes(it)))||pv===it){const x=new Date(k+"T12:00").getTime();if(x>last)last=x}});return last};
   const rows=t.items.map((it,i)=>{const ls=listsOf(it);let rv=0,sum=0,seen=0,pend=0;ls.forEach(l=>{const s_=st(l.id);if(s_){if(s_.last>rv)rv=s_.last;if(s_.lastScore!==undefined){sum+=s_.lastScore;seen++}}if(l.code==="MAN"&&revOf(l.id)===null)pend++});
     const avg=seen?sum/seen:null,stv=studied(it),state=i<doneN?"ok":i===doneN?"now":"next";
     const pp=tr==="procop"&&i===doneN?partPct():0;
