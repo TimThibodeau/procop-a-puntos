@@ -403,7 +403,7 @@ const st=id=>prog.lists[id];
 const isDue=id=>{const s=st(id);return !!s&&s.due<=Date.now()};
 /* ---------- importancia: cada cuánto vuelve una lista ---------- */
 const IMP_MULT={alta:.6,normal:1,baja:1.8},IMP_LBL={alta:"Alta",normal:"Normal",baja:"Baja"};
-function impDefault(l){if(!l)return"normal";if(nucleo(l))return"alta";if(l.code==="MAN")return l.prio===1?"normal":"baja";
+function impDefault(l){if(!l)return"normal";if(nucleo(l))return"normal";if(l.code==="MAN")return l.prio===1?"normal":"baja";
   if(l.items.length>=13)return"baja";if(/^(anexo|recursos|otros)$/.test(l.category))return"baja";
   if(l.ordered&&/^(actuaciones|pautas)$/.test(l.category)&&l.items.length<=10)return"alta";return"normal"}
 const impSet=l=>!!(prog.imp&&prog.imp[l.id]&&prog.imp[l.id].v);
@@ -558,14 +558,39 @@ function vInicio(el){
   const failed=l=>{const s=st(l.id);return s.lastScore!==undefined&&s.lastScore<0.6};
   const byPrio=(a,b)=>(failed(a)?0:1)-(failed(b)?0:1)||st(a.id).due-st(b.id).due;
   const dueFunc=due.filter(nucleo).sort(byPrio),dueRest=due.filter(l=>!nucleo(l)).sort(ord==="mezcla"?(a,b)=>smartScore(b)-smartScore(a):byPrio);
-  if(ord==="olvido")due.sort((a,b)=>st(a.id).due-st(b.id).due);
-  else if(ord==="func")due.splice(0,due.length,...dueFunc,...dueRest);
-  else{const mix=[];let i=0,j=0;while(i<dueFunc.length||j<dueRest.length){for(let k=0;k<3&&i<dueFunc.length;k++)mix.push(dueFunc[i++]);for(let k=0;k<2&&j<dueRest.length;k++)mix.push(dueRest[j++])}due.splice(0,due.length,...mix)}
   const cap=prog.cap===undefined?25:prog.cap;
   const t0=new Date();t0.setHours(0,0,0,0);
   const doneToday=V.filter(l=>{const s=st(l.id);return s&&s.last>=t0.getTime()&&s.tries>1}).length;
   const left=cap===0?due.length:Math.max(0,cap-doneToday);
-  const today=due.slice(0,left);
+  let today,mixInfo=null;
+  if(ord==="olvido"){due.sort((a,b)=>st(a.id).due-st(b.id).due);today=due.slice(0,left)}
+  else if(ord==="func"){due.splice(0,due.length,...dueFunc,...dueRest);today=due.slice(0,left)}
+  else{ // Recomendado: cupos fijos por tipo — funciones / importancia alta / resto
+    const Q=prog.quota||[10,10,5],qs=Q[0]+Q[1]+Q[2],capN=cap||due.length||25;
+    const grp=l=>nucleo(l)?0:impOf(l)==="alta"?1:2;
+    const doneG=[0,0,0];V.forEach(l=>{const s=st(l.id);if(s&&s.last>=t0.getTime()&&s.tries>1)doneG[grp(l)]++});
+    let want=[Math.round(capN*Q[0]/qs),Math.round(capN*Q[1]/qs),0];want[2]=capN-want[0]-want[1];want=want.map((w,i)=>Math.max(0,w-doneG[i]));
+    const byFail=(a,b)=>(failed(a)?0:1)-(failed(b)?0:1)||smartScore(b)-smartScore(a);
+    const D=[dueFunc,due.filter(l=>grp(l)===1).sort(byFail),due.filter(l=>grp(l)===2).sort(byFail)];
+    const pick=[D[0].slice(0,want[0]),D[1].slice(0,want[1]),D[2].slice(0,want[2])];
+    // huecos de importancia alta: 1) listas alta nuevas (hasta N al día) 2) alta adelantadas
+    const nNew=prog.newAlta===undefined?2:prog.newAlta;
+    const newToday=V.filter(l=>grp(l)===1&&(()=>{const s=st(l.id);return s&&s.tries===1&&s.last>=t0.getTime()})()).length;
+    let gap=want[1]-pick[1].length;const extraA=[];
+    if(gap>0){const nv=V.filter(l=>grp(l)===1&&!st(l.id)).sort((a,b)=>(P.findIndex(p=>p.code===a.code))-(P.findIndex(p=>p.code===b.code))).slice(0,Math.max(0,Math.min(gap,nNew-newToday)));extraA.push(...nv.map(l=>({l,nuevo:1})));gap-=nv.length}
+    if(gap>0){const ad=V.filter(l=>grp(l)===1&&st(l.id)&&!isDue(l.id)).sort((a,b)=>st(a.id).due-st(b.id).due).slice(0,gap);extraA.push(...ad.map(l=>({l,adel:1})));gap-=ad.length}
+    pick[1]=pick[1].concat(extraA.map(x=>x.l));
+    // si aún sobra sitio: más alta pendiente, luego resto, y funciones lo último
+    let free=Math.max(0,(cap?left:capN)-pick[0].length-pick[1].length-pick[2].length);
+    const more=k=>{const r=D[k].filter(l=>!pick[k].includes(l)).slice(0,free);pick[k]=pick[k].concat(r);free-=r.length};
+    if(cap){more(1);more(2);more(0)}
+    // intercalar: alta, funciones, alta, funciones, resto…
+    const mix=[],it=[0,0,0],pat=[1,0,1,0,2];let guard=0;
+    while(mix.length<pick[0].length+pick[1].length+pick[2].length&&guard++<999){for(const k of pat){if(it[k]<pick[k].length)mix.push(pick[k][it[k]++])}}
+    today=mix.slice(0,cap?left:mix.length);
+    const rest=due.filter(l=>!today.includes(l));due.splice(0,due.length,...today.filter(l=>isDue(l.id)),...rest);
+    mixInfo={f:today.filter(l=>grp(l)===0).length,a:today.filter(l=>grp(l)===1).length,r:today.filter(l=>grp(l)===2).length,nuevas:extraA.filter(x=>x.nuevo&&today.includes(x.l)).length,adel:extraA.filter(x=>x.adel&&today.includes(x.l)).length,Q,nNew};
+  }
   const ahead=seen.filter(l=>!isDue(l.id)).sort((a,b)=>st(a.id).due-st(b.id).due);
   const core=L.filter(nucleo),coreSeen=core.filter(l=>st(l.id)),coreMaster=core.filter(l=>(st(l.id)||{}).box>=4);
   const fresh=core.filter(l=>!st(l.id));const freshExam=fresh.filter(l=>EXAM[l.id]);
@@ -574,8 +599,11 @@ function vInicio(el){
     <div class="eyebrow">Repaso de hoy</div>
     <h2>${today.length?`Hoy: ${today.length} lista${today.length>1?"s":""} para repasar`:due.length?"Tope de hoy cumplido":seen.length?"Al día. Toca meter listas nuevas":"Empieza por las funciones de bombero"}</h2>
     ${due.length?`<p style="margin:0">${due.length} pendiente${due.length>1?"s":""} en total${cap?` · tope diario ${cap} (≈ ${Math.round(cap*2.5)} min)`:""}${doneToday?` · ya has repasado ${doneToday} hoy`:""}${due.length>today.length&&today.length?` · las ${due.length-today.length} restantes esperan a mañana`:""}</p>`:""}
-    <p class="muted" style="margin:0">${ord==="olvido"?"Orden por curva de olvido: primero la que lleva más días esperando, sea lo que sea.":ord==="func"?"Orden: primero todas las funciones de bombero, después el resto.":"Recomendado: 3 funciones y 2 del resto, alternando. Funciones: primero lo que fallaste y lo más atrasado. Resto: primero lo que fallaste, lo más atrasado y lo que tardará más en tocarte en la vuelta; lo que estudias en la vuelta en 1-2 días baja, porque ya lo vas a ver."} Una lista entra aquí cuando la haces en "Ponerme a prueba" y la guardas.</p>
-    <div class="row" style="gap:8px"><span class="eyebrow">Orden</span><div class="chips"><button class="chip" data-ord="mezcla" aria-pressed="${ord==="mezcla"}">Recomendado 3:2</button><button class="chip" data-ord="func" aria-pressed="${ord==="func"}">Funciones primero</button><button class="chip" data-ord="olvido" aria-pressed="${ord==="olvido"}">Curva de olvido</button></div></div>
+    <p class="muted" style="margin:0">${ord==="olvido"?"Orden por curva de olvido: primero la que lleva más días esperando, sea lo que sea.":ord==="func"?"Orden: primero todas las funciones de bombero, después el resto.":`Recomendado: cupos fijos por tipo (${mixInfo?mixInfo.Q.join(" / "):"10 / 10 / 5"} de funciones / importancia alta / resto). Dentro de cada grupo, primero lo que fallaste. Si no hay bastantes de importancia alta pendientes, entran ${mixInfo?mixInfo.nNew:2} alta nuevas al día y luego alta adelantadas; las funciones nunca rellenan huecos de otros.`} Una lista entra aquí cuando la haces en "Ponerme a prueba" y la guardas.</p>
+    <div class="row" style="gap:8px"><span class="eyebrow">Orden</span><div class="chips"><button class="chip" data-ord="mezcla" aria-pressed="${ord==="mezcla"}">Recomendado</button><button class="chip" data-ord="func" aria-pressed="${ord==="func"}">Funciones primero</button><button class="chip" data-ord="olvido" aria-pressed="${ord==="olvido"}">Curva de olvido</button></div></div>
+    ${mixInfo&&today.length?`<p style="margin:0"><b>Hoy:</b> ${mixInfo.f} funciones · ${mixInfo.a} importancia alta${mixInfo.nuevas||mixInfo.adel?` (${[mixInfo.nuevas?mixInfo.nuevas+" nuevas":"",mixInfo.adel?mixInfo.adel+" adelantadas":""].filter(Boolean).join(", ")})`:""} · ${mixInfo.r} resto</p>`:""}
+    ${ord==="mezcla"?`<div class="row" style="gap:8px"><span class="eyebrow">Reparto F / Alta / Resto</span><div class="chips">${[[10,10,5],[8,12,5],[12,8,5],[6,14,5]].map(q=>`<button class="chip" data-quota="${q.join(",")}" aria-pressed="${(prog.quota||[10,10,5]).join(",")===q.join(",")}">${q.join(" / ")}</button>`).join("")}</div></div>
+    <div class="row" style="gap:8px"><span class="eyebrow">Alta nuevas al día</span><div class="chips">${[0,2,4].map(n=>`<button class="chip" data-newalta="${n}" aria-pressed="${(prog.newAlta===undefined?2:prog.newAlta)===n}">${n}</button>`).join("")}</div></div>`:""}
     <div class="row" style="gap:8px"><span class="eyebrow">Tope diario</span><div class="chips">${[15,25,35,0].map(n=>`<button class="chip" data-cap="${n}" aria-pressed="${cap===n}">${n||"Sin tope"}</button>`).join("")}</div></div>
     <div class="row">
       ${today.length?`<button class="btn primary" id="goDue">Repasar ${today.length}</button>`
@@ -603,6 +631,8 @@ function vInicio(el){
   q("#goRest",()=>startQueue(dueRest.slice(0,cap||dueRest.length).map(l=>l.id),"inicio"));
   el.querySelectorAll("[data-ord]").forEach(b=>b.onclick=()=>{prog.repOrder=b.dataset.ord;save();render()});
   el.querySelectorAll("[data-cap]").forEach(b=>b.onclick=()=>{prog.cap=+b.dataset.cap;save();render()});
+  el.querySelectorAll("[data-quota]").forEach(b=>b.onclick=()=>{prog.quota=b.dataset.quota.split(",").map(Number);save();render()});
+  el.querySelectorAll("[data-newalta]").forEach(b=>b.onclick=()=>{prog.newAlta=+b.dataset.newalta;save();render()});
   q("#goQuick",()=>go("rapido"));
   q("#goNew",()=>{const pool=fresh;go("prueba",{id:pool[Math.floor(Math.random()*pool.length)].id,from:"inicio"})});
   q("#goSim",()=>go("simulacro"));
