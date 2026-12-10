@@ -88,6 +88,8 @@
   const imgRef = id => db.doc("users/" + user.uid + "/procop/img_" + String(id).replace(/[^\w.-]/g, "_"));
   window.__procopCloud = { onSave() { if (!user || !ready) return; clearTimeout(pushT); pushT = setTimeout(push, 2000); },
     async putImg(id, data) { if (!user) return false; try { if (data) await imgRef(id).set({ data, t: Date.now() }); else await imgRef(id).delete(); return true; } catch (e) { return false; } },
+    async putReto(day, rec) { if (!user) return false; try { await db.doc("retos/" + day + "/res/" + user.uid).set(Object.assign({}, rec, { t: Date.now() })); return true; } catch (e) { return false; } },
+    async getRanking(day) { if (!user) return null; try { const q = await db.collection("retos/" + day + "/res").get(); return q.docs.map(d => Object.assign({}, d.data(), { me: d.id === user.uid })); } catch (e) { return null; } },
     async getImg(id) { if (!user) return null; try { const s = await imgRef(id).get(); return s.exists ? s.data().data : null; } catch (e) { return null; } } };
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && user && ready) pull(); else if (document.visibilityState === "hidden" && user && ready) push(); });
   window.addEventListener("online", () => { if (user && ready) push(); });
