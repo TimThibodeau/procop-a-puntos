@@ -76,18 +76,21 @@
 
   const ref = () => db.doc("users/" + user.uid + "/procop/progress");
   // lastJson: lo último que sabemos que está en la nube (para no fusionar ni subir dos veces lo mismo)
-  let lastJson = "", unsub = null, pushing = false, again = false;
+  let lastJson = "", unsub = null, pushing = false, again = false, seq = 0, done = 0, shown = "";
+  // Solo se sube cuando este dispositivo ha cambiado algo (seq > done). Así dos dispositivos abiertos no se rebotan los datos sin fin.
+  const status = t => { if (t !== shown) { shown = t; P.setSync(t); } };
   function applyRemote(json, quiet) { if (!json || json === lastJson) return 0; let n = 0; try { n = P.merge(JSON.parse(json), quiet); } catch (e) {} return n; }
   async function pull() {
     if (!user) return;
-    try { const s = await ref().get({ source: "server" }); if (s.exists) { const j = s.data().json; applyRemote(j); lastJson = j || lastJson; } P.setSync("sincronizado"); if (JSON.stringify(P.get()) !== lastJson) schedule(500); }
-    catch (e) { P.setSync("sin conexión: guardado en este dispositivo"); }
+    try { const s = await ref().get({ source: "server" }); if (s.exists) { const j = s.data().json; applyRemote(j); lastJson = j || lastJson; } status(seq > done ? "subiendo…" : "sincronizado"); if (seq > done) schedule(500); }
+    catch (e) { status("sin conexión: guardado en este dispositivo"); }
   }
   // Subida segura: lee lo que hay en la nube, lo fusiona con lo de este dispositivo y escribe el resultado.
   // Así un dispositivo que lleva rato abierto nunca pisa lo que se hizo en otro.
   async function push() {
-    if (!user || !ready) return;
+    if (!user || !ready || seq <= done) return;
     if (pushing) { again = true; return; }
+    const mySeq = seq;
     pushing = true;
     try {
       let out = "", got = 0;
@@ -98,9 +101,9 @@
         if (out.length > 1000000) { const e = new Error("too-big"); e.code = "too-big"; throw e; }
         tx.set(ref(), { json: out, email: user.email, t: firebase.firestore.FieldValue.serverTimestamp() });
       });
-      lastJson = out; P.setSync("guardado en la nube"); if (got && P.refresh) P.refresh();
-    } catch (e) { P.setSync(e && e.code === "too-big" ? "el progreso no cabe en la nube: avisa a Claude" : "pendiente de subir (sin conexión)"); }
-    pushing = false; if (again) { again = false; schedule(300); }
+      lastJson = out; done = Math.max(done, mySeq); status(seq > done ? "subiendo…" : "sincronizado"); if (got && P.refresh) P.refresh();
+    } catch (e) { status(e && e.code === "too-big" ? "el progreso no cabe en la nube: avisa a Claude" : "pendiente de subir (sin conexión)"); }
+    pushing = false; if (again || seq > done) { again = false; schedule(800); }
   }
   function schedule(ms) { clearTimeout(pushT); pushT = setTimeout(push, ms); }
   // Escucha en directo: si otro dispositivo guarda, aquí se fusiona al momento.
@@ -109,12 +112,11 @@
     unsub = ref().onSnapshot(s => {
       if (!s.exists || s.metadata.hasPendingWrites || s.metadata.fromCache) return;
       const j = s.data().json; if (!j || j === lastJson) return;
-      const n = applyRemote(j); lastJson = j; P.setSync("sincronizado");
-      if (JSON.stringify(P.get()) !== j) schedule(1500); // este dispositivo tiene cosas que la nube aún no
+      applyRemote(j); lastJson = j; if (seq <= done) status("sincronizado");
     }, () => {});
   }
   const imgRef = id => db.doc("users/" + user.uid + "/procop/img_" + String(id).replace(/[^\w.-]/g, "_"));
-  window.__procopCloud = { onSave() { if (!user || !ready) return; schedule(1500); },
+  window.__procopCloud = { onSave() { seq++; if (!user || !ready) return; schedule(1500); },
     async putImg(id, data) { if (!user) return false; try { if (data) await imgRef(id).set({ data, t: Date.now() }); else await imgRef(id).delete(); return true; } catch (e) { return false; } },
     async putReto(day, rec) { if (!user) return false; try { await db.doc("retos/" + day + "/res/" + user.uid).set(Object.assign({}, rec, { t: Date.now() })); return true; } catch (e) { return false; } },
     async getRanking(day) { if (!user) return null; try { const q = await db.collection("retos/" + day + "/res").get(); return q.docs.map(d => Object.assign({}, d.data(), { me: d.id === user.uid })); } catch (e) { return null; } },
@@ -132,8 +134,8 @@
     db.enablePersistence({ synchronizeTabs: true }).catch(() => {});
     auth.onAuthStateChanged(async u => {
       user = u; ready = false; draw(); if (unsub) { unsub(); unsub = null; } lastJson = "";
-      if (!u) { P.setSync("solo en este dispositivo"); return; }
-      P.setSync("conectando…"); await pull(); ready = true; await push(); listen();
+      if (!u) { status("solo en este dispositivo"); return; }
+      status("conectando…"); seq++; await pull(); ready = true; await push(); listen();
     });
   }).catch(() => { btn.textContent = "☁ Sin conexión"; P.setSync("sin conexión: guardado en este dispositivo"); });
 })();

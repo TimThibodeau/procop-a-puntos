@@ -281,7 +281,8 @@ body::before{background:var(--glass);backdrop-filter:blur(18px)}
 .top .bar{max-width:1000px;padding-block:10px 10px!important;gap:8px!important}
 .brand h1{font-size:1.35rem;letter-spacing:.02em;display:flex;align-items:center;gap:8px}
 .brand h1::before{content:"";width:22px;height:22px;border-radius:7px;background:linear-gradient(135deg,var(--red),#ff5a3c);box-shadow:0 2px 8px color-mix(in srgb,var(--red) 45%,transparent);flex:none}
-.brand .sync{color:var(--muted);opacity:1}
+.brand .sync{color:var(--muted);opacity:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:42vw}
+@media (min-width:1260px){.brand .sync{width:12.5em;max-width:none}}
 .themebtn,.brand .cloudbtn{background:var(--sunk)!important;color:var(--fg)!important;border:1px solid transparent!important;padding:6px 12px!important;transition:background .2s,transform .15s var(--ease)}
 .themebtn:hover,.brand .cloudbtn:hover{background:var(--line)!important}
 .themebtn:active,.brand .cloudbtn:active{transform:scale(.95)}
@@ -482,6 +483,7 @@ function mergeProg(r){let n=0;
     p.vlog=p.vlog||[];qv.forEach(z=>{if(!p.vlog.some(y=>y.i===z.i))p.vlog.push(z)});p.vlog.sort((a,b)=>a.i-b.i);
     p.vstarts=Object.assign({},q.vstarts||{},p.vstarts||{});if(q.v2)p.v2=1;
     if(qpart!==undefined&&((qpart&&qpart.t)||0)>((p.part&&p.part.t)||0))p.part=qpart}
+  if(r&&r.trun&&(r.trun.last||0)>((prog.trun&&prog.trun.last)||0)){prog.trun=r.trun;n++;setTimeout(()=>window.__tmSync&&window.__tmSync(),0)}
   if(r&&Array.isArray(r.sims)){prog.sims=prog.sims||[];r.sims.forEach(x=>{if(!prog.sims.some(y=>y.id===x.id)){prog.sims.push(x);n++}})}
   try{localStorage.setItem("procop-prog",JSON.stringify(prog))}catch(e){}
   return n;
@@ -623,8 +625,13 @@ document.getElementById("nav").addEventListener("click",e=>{const b=e.target.clo
 function go(v,c){view=v;ctx=c||{};document.querySelectorAll("#nav button").forEach(b=>b.setAttribute("aria-current",String(b.dataset.v===v||(v==="lista"&&b.dataset.v==="banco")||(v==="prueba"&&b.dataset.v===(ctx.from||"banco")))));stopTimer();render();window.scrollTo({top:0})}
 
 /* ---------- cronómetro de estudio ---------- */
-const TM_KEY="procop-run";let tmRun=null,tmOpen=false;try{tmRun=JSON.parse(localStorage.getItem(TM_KEY)||"null")}catch(e){}
-const tmSave=()=>{try{tmRun?localStorage.setItem(TM_KEY,JSON.stringify(tmRun)):localStorage.removeItem(TM_KEY)}catch(e){}};
+// El cronómetro en marcha vive en prog.trun para que se vea (y se pueda pausar o terminar) desde cualquier dispositivo
+const TM_KEY="procop-run";let tmRun=null,tmOpen=false;
+const tmFrom=t=>t&&!t.off?{label:t.label||"",acc:t.acc||0,since:t.since||null,started:t.started||Date.now()}:null;
+if(prog.trun&&prog.trun.last)tmRun=tmFrom(prog.trun);else{try{tmRun=JSON.parse(localStorage.getItem(TM_KEY)||"null");if(tmRun)prog.trun={...tmRun,last:Date.now()}}catch(e){}}
+try{localStorage.removeItem(TM_KEY)}catch(e){}
+const tmSave=()=>{prog.trun=tmRun?{...tmRun,last:Date.now()}:{off:1,last:Date.now()};save()};
+window.__tmSync=()=>{tmRun=tmFrom(prog.trun);tmPaint()};
 const tmMs=()=>tmRun?tmRun.acc+(tmRun.since?Date.now()-tmRun.since:0):0;
 const tmFmt=ms=>{const s=Math.floor(ms/1000),h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return(h?h+":"+String(m).padStart(2,"0"):m)+":"+String(x).padStart(2,"0")};
 const fmtDur=ms=>{const m=Math.round(ms/60000);return m<60?m+" min":Math.floor(m/60)+" h"+(m%60?" "+m%60+" min":"")};
@@ -667,7 +674,7 @@ function tmPaint(){const pill=document.getElementById("tmPill"),sh=document.getE
       <div class="tmtoday"><div class="row" style="justify-content:space-between"><span class="eyebrow">Hoy</span><b>${fmtDur(tot)}</b></div>
       ${tl.length?tl.map(x=>`<div class="tmrow"><span>${esc(x.label)}</span><span class="mono muted">${new Date(x.start).toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit"})}</span><b>${fmtDur(x.ms)}</b><button class="tmx" data-tmdel="${x.id}" aria-label="Borrar sesión">✕</button></div>`).join(""):`<p class="muted" style="margin:4px 0 0;font-size:.88rem">Aún no has guardado ninguna sesión hoy.</p>`}</div>
       <button class="toggle-it" data-tm="graf">Ver todo el historial en Gráficas →</button>`;
-    const inp=sh.querySelector("#tmLabel");inp.oninput=()=>{if(tmRun){tmRun.label=inp.value.trim();tmSave();const t=pill.querySelector(".tml");if(t)t.textContent=tmRun.label||"Sin etiqueta"}};
+    const inp=sh.querySelector("#tmLabel");inp.oninput=()=>{if(tmRun){tmRun.label=inp.value.trim();clearTimeout(tmLT);tmLT=setTimeout(tmSave,800);const t=pill.querySelector(".tml");if(t)t.textContent=tmRun.label||"Sin etiqueta"}};
     inp.onkeydown=e=>{if(e.key==="Enter"){tmStart(inp.value.trim())}};
     sh.querySelectorAll("[data-tmlab]").forEach(b=>b.onclick=()=>{inp.value=b.dataset.tmlab;tmStart(b.dataset.tmlab)});
     sh.querySelectorAll("[data-tmdel]").forEach(b=>b.onclick=()=>{tmDel(b.dataset.tmdel);tmPaint()})}
@@ -681,7 +688,7 @@ function tmPaint(){const pill=document.getElementById("tmPill"),sh=document.getE
     else if(a==="graf"){tmOpen=false;tmPaint();go("graf");setTimeout(()=>{const t=document.getElementById("tmStats");t&&t.scrollIntoView({behavior:"smooth",block:"start"})},80)}})}
 const TM_CATS=[["PROCOP",/^procop|^\d\.\d\d|^vest|^pam|^pte/i],["IVASPE",/^ivaspe|^ivt|^E\d/i],["Callejero",/callej/i],["Repaso de Inicio",/repaso|inicio/i],["Psicotécnicos",/psico/i],["Sanitario",/sanit/i],["Otros",/.*/]];
 const tmCat=lb=>TM_CATS.findIndex(([,r])=>r.test(lb||""));
-let tmSel=null;
+let tmSel=null,tmLT=null;
 function timeStatsHtml(){const all=tlogs(),now=new Date(),today=dk(now);const live=tmRun?tmMs():0;
   const sess=all.slice();if(live)sess.push({label:tmRun.label||"Sin etiqueta",ms:live,day:today,end:Date.now(),live:1});
   const dayTot=k=>sess.filter(x=>x.day===k).reduce((a,x)=>a+x.ms,0);
