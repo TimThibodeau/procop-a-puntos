@@ -477,7 +477,7 @@ function mergeProg(r){let n=0;
     if(!q.ivt2&&qp.ivt!=null)qp.ivt=ivtMap(qp.ivt);
     Object.entries(qp).forEach(([k,v])=>{if((p.ptr[k]||0)<v){p.ptr[k]=v;n++}});
     Object.entries(q.since||{}).forEach(([k,v])=>{if((p.since[k]||0)<v)p.since[k]=v});
-    Object.entries(q.log||{}).forEach(([d,v])=>{const mine=p.log[d];if(!mine||(v.last||0)>(mine.last||0)){p.log[d]=v;n++}});
+    Object.entries(q.log||{}).forEach(([d,v])=>{const mine=p.log[d];if(!mine){p.log[d]=v;n++;return}const nw=(v.last||0)>(mine.last||0),m=nw?{...mine,...v}:{...v,...mine};if(JSON.stringify(m)!==JSON.stringify(mine)){p.log[d]=m;n++}});
     if(!p.exam&&q.exam)p.exam=q.exam;
     p.vlog=p.vlog||[];qv.forEach(z=>{if(!p.vlog.some(y=>y.i===z.i))p.vlog.push(z)});p.vlog.sort((a,b)=>a.i-b.i);
     p.vstarts=Object.assign({},q.vstarts||{},p.vstarts||{});if(q.v2)p.v2=1;
@@ -2573,9 +2573,9 @@ function vHoy(el){
     <label class="stack" style="gap:4px"><span class="eyebrow">Fecha del examen (si la sabes)</span><input type="date" id="exd" value="${esc(p.exam||"")}" style="max-width:14em"></label>
     <p class="muted" style="margin:0;font-size:.85rem">Lo que no marques hoy no se pierde: mañana te vuelve a salir y todo lo demás se corre un día. Si un PROCOP no te da tiempo a acabarlo, marca hasta dónde has llegado (25, 50, 75%): el día cuenta como hecho, mañana sigues por ahí y el fin de vuelta se recalcula con tu ritmo real. El callejero va por día de la semana.</p></div></details>`;
   el.querySelectorAll("[data-chk]").forEach(b=>b.onclick=()=>{const x=b.dataset.chk;
-    if(TRACKS[x]){if(l[x]){p.ptr[x]=Math.max(0,(p.ptr[x]||0)-String(l[x]).split(" + ").length);delete l[x];if(x==="procop"){p.vlog=p.vlog.filter(z=>z.i<p.ptr.procop);const was=l.procopP?l.procopP.pct:l.procopWas||0;delete l.procopWas;p.part={i:p.ptr.procop,pct:was,t:Date.now()}}}
+    if(TRACKS[x]){if(l[x]){p.ptr[x]=Math.max(0,(p.ptr[x]||0)-String(l[x]).split(" + ").length);l[x]=0;if(x==="procop"){p.vlog=p.vlog.filter(z=>z.i<p.ptr.procop);const was=l.procopP?l.procopP.pct:l.procopWas||0;delete l.procopWas;p.part={i:p.ptr.procop,pct:was,t:Date.now()}}}
       else{if(x==="procop"){const pw=partPct();if(pw&&!l.procopP)l.procopWas=pw;p.vlog.push({i:p.ptr.procop||0,t:Date.now()});p.part={i:-1,pct:0,t:Date.now()}}l[x]=trackItem(x,p.ptr[x]||0);p.ptr[x]=(p.ptr[x]||0)+1;p.since[x]=Date.now()}}
-    else{if(l[x])delete l[x];else l[x]=1}
+    else{l[x]=l[x]?0:1}
     l.last=Date.now();save();render()});
   el.querySelectorAll("[data-pp]").forEach(b=>b.onclick=()=>{const v=+b.dataset.pp,pp=partPct();
     if(v===100){el.querySelector('[data-chk="procop"]').click();return}
@@ -2627,7 +2627,7 @@ function calHtml(){
   for(let dd=1;dd<=nDays;dd++){const date=new Date(y,mo,dd,12),key=dk(date),past=key<today,isT=key===today,dow=date.getDay();
     const l=log[key]||{},pc=dayPct(key),pr=proj[key];
     let tag="";
-    if(past){tag=Object.keys(l).filter(k=>k!=="last").length?`<span class="cpct" style="background:${pc>=1?"var(--ok)":pc>=.75?"var(--hivis)":"var(--bad)"};color:${pc>=.75&&pc<1?"#121212":"#fff"}">${Math.round(pc*100)}%</span>`:`<span class="cpct none">—</span>`}
+    if(past){tag=Object.keys(l).filter(k=>k!=="last"&&l[k]).length?`<span class="cpct" style="background:${pc>=1?"var(--ok)":pc>=.75?"var(--hivis)":"var(--bad)"};color:${pc>=.75&&pc<1?"#121212":"#fff"}">${Math.round(pc*100)}%</span>`:`<span class="cpct none">—</span>`}
     else if(pr){let pp=pr.procop?String(pr.procop).split(":")[0]:dow===6?"Simul.":dow===0?"IVASPE":"";if(/^Medidas/.test(pp))pp="Medidas";if(/^Vestuario/.test(pp))pp="Vest.";tag=`<span class="cplan">${esc(pp)}</span>`}
     cells+=`<button class="cday ${isT?"ctoday":""} ${past?"cpast":""} ${calState.sel===key?"csel":""}" data-day="${key}"><span class="cnum">${dd}</span>${tag}${isT?`<span class="cpct" style="background:var(--red);color:#fff">${Math.round(dayPct(key)*100)}%</span>`:""}</button>`}
   const sel=calState.sel||today,sd=new Date(sel+"T12:00"),bl=blocksFor(sd.getDay()),sl=log[sel]||{},sp=proj[sel];
@@ -2641,7 +2641,7 @@ function calHtml(){
     <p class="muted" style="margin:0;font-size:.82rem">Días pasados: lo que hiciste (porcentaje del día). Días futuros: el PROCOP que te tocará si sigues el ritmo. Si un día no completas algo, el calendario se recoloca solo; si adelantas, también.</p>
   </section>
   <section class="panel stack"><div class="row" style="justify-content:space-between"><h3 style="font-size:1.25rem">${cap1(sd.toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"long"}))}</h3><span class="tag">${isPast?"Hecho":isToday?"Hoy":"Previsto"}</span></div>${det}
-  ${isPast&&!Object.keys(sl).filter(k=>k!=="last").length?`<p class="muted" style="margin:0">Ese día no marcaste nada.</p>`:""}</section>`;
+  ${isPast&&!Object.keys(sl).filter(k=>k!=="last"&&sl[k]).length?`<p class="muted" style="margin:0">Ese día no marcaste nada.</p>`:""}</section>`;
 }
 function calBind(el){
   const mv=n=>{const d=new Date(calState.month);d.setMonth(d.getMonth()+n);calState.month=d.getTime();render()};
@@ -2662,7 +2662,8 @@ function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random
 loadLocal();
 applyTheme();
 document.getElementById("themeBtn").onclick=cycleTheme;tmMount();
-window.__procop={get:()=>prog,merge:r=>{const n=mergeProg(r);render();return n},setSync};
+const SAFE_VIEWS=["hoy","inicio","graf","banco","datos","metodo","tablas"];
+window.__procop={get:()=>prog,merge:(r,quiet)=>{const n=mergeProg(r);if(n&&!quiet){if(SAFE_VIEWS.includes(view)&&!document.querySelector("#app input:focus,#app textarea:focus"))render();else tmPaint()}return n},refresh:()=>{if(SAFE_VIEWS.includes(view)&&!document.querySelector("#app input:focus,#app textarea:focus"))render();else tmPaint()},setSync};
 Promise.resolve(JSON.parse(document.getElementById("procop-data").textContent)).then(d=>{
   P=d;L=[];FACTS=[];
   P.forEach(p=>{p.lists.forEach(l=>{if(!l.items||!l.items.length)return;l.code=p.code;l.role=l.role||"";l.who=whoOf(l);L.push(l);BYID[l.id]=l});

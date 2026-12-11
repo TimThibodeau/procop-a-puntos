@@ -49,7 +49,7 @@
     if (user) return modal(`<h3 style="margin:0">Tu cuenta</h3><p style="margin:0" class="muted">${user.email}<br>Tu progreso se guarda en la nube y es el mismo en todos tus dispositivos.</p>
       <button class="btn primary" data-s>Sincronizar ahora</button><button class="btn" data-o>Cerrar sesión</button><div class="cl-err"></div>`, (b, close) => {
         b.querySelector("[data-s]").onclick = async () => { await pull(); await push(); close(); };
-        b.querySelector("[data-o]").onclick = async () => { await push(); await auth.signOut(); close(); };
+        b.querySelector("[data-o]").onclick = async () => { await push(); if (unsub) { unsub(); unsub = null; } await auth.signOut(); close(); };
       });
     modal(`<h3 style="margin:0">Guardar tu progreso en la nube</h3>
       <p style="margin:0" class="muted">Entra con el mismo correo en el móvil y en el ordenador y tendrás el mismo progreso en los dos.</p>
@@ -75,23 +75,53 @@
   };
 
   const ref = () => db.doc("users/" + user.uid + "/procop/progress");
+  // lastJson: lo último que sabemos que está en la nube (para no fusionar ni subir dos veces lo mismo)
+  let lastJson = "", unsub = null, pushing = false, again = false;
+  function applyRemote(json, quiet) { if (!json || json === lastJson) return 0; let n = 0; try { n = P.merge(JSON.parse(json), quiet); } catch (e) {} return n; }
   async function pull() {
     if (!user) return;
-    try { const s = await ref().get(); if (s.exists) { const d = s.data(); P.merge(JSON.parse(d.json || "{}")); } P.setSync("sincronizado"); }
+    try { const s = await ref().get({ source: "server" }); if (s.exists) { const j = s.data().json; applyRemote(j); lastJson = j || lastJson; } P.setSync("sincronizado"); if (JSON.stringify(P.get()) !== lastJson) schedule(500); }
     catch (e) { P.setSync("sin conexión: guardado en este dispositivo"); }
   }
+  // Subida segura: lee lo que hay en la nube, lo fusiona con lo de este dispositivo y escribe el resultado.
+  // Así un dispositivo que lleva rato abierto nunca pisa lo que se hizo en otro.
   async function push() {
     if (!user || !ready) return;
-    try { await ref().set({ json: JSON.stringify(P.get()), email: user.email, t: firebase.firestore.FieldValue.serverTimestamp() }); P.setSync("guardado en la nube"); }
-    catch (e) { P.setSync("pendiente de subir (sin conexión)"); }
+    if (pushing) { again = true; return; }
+    pushing = true;
+    try {
+      let out = "", got = 0;
+      await db.runTransaction(async tx => {
+        const s = await tx.get(ref());
+        if (s.exists) got += applyRemote(s.data().json, true);
+        out = JSON.stringify(P.get());
+        if (out.length > 1000000) { const e = new Error("too-big"); e.code = "too-big"; throw e; }
+        tx.set(ref(), { json: out, email: user.email, t: firebase.firestore.FieldValue.serverTimestamp() });
+      });
+      lastJson = out; P.setSync("guardado en la nube"); if (got && P.refresh) P.refresh();
+    } catch (e) { P.setSync(e && e.code === "too-big" ? "el progreso no cabe en la nube: avisa a Claude" : "pendiente de subir (sin conexión)"); }
+    pushing = false; if (again) { again = false; schedule(300); }
+  }
+  function schedule(ms) { clearTimeout(pushT); pushT = setTimeout(push, ms); }
+  // Escucha en directo: si otro dispositivo guarda, aquí se fusiona al momento.
+  function listen() {
+    if (unsub) unsub();
+    unsub = ref().onSnapshot(s => {
+      if (!s.exists || s.metadata.hasPendingWrites || s.metadata.fromCache) return;
+      const j = s.data().json; if (!j || j === lastJson) return;
+      const n = applyRemote(j); lastJson = j; P.setSync("sincronizado");
+      if (JSON.stringify(P.get()) !== j) schedule(1500); // este dispositivo tiene cosas que la nube aún no
+    }, () => {});
   }
   const imgRef = id => db.doc("users/" + user.uid + "/procop/img_" + String(id).replace(/[^\w.-]/g, "_"));
-  window.__procopCloud = { onSave() { if (!user || !ready) return; clearTimeout(pushT); pushT = setTimeout(push, 2000); },
+  window.__procopCloud = { onSave() { if (!user || !ready) return; schedule(1500); },
     async putImg(id, data) { if (!user) return false; try { if (data) await imgRef(id).set({ data, t: Date.now() }); else await imgRef(id).delete(); return true; } catch (e) { return false; } },
     async putReto(day, rec) { if (!user) return false; try { await db.doc("retos/" + day + "/res/" + user.uid).set(Object.assign({}, rec, { t: Date.now() })); return true; } catch (e) { return false; } },
     async getRanking(day) { if (!user) return null; try { const q = await db.collection("retos/" + day + "/res").get(); return q.docs.map(d => Object.assign({}, d.data(), { me: d.id === user.uid })); } catch (e) { return null; } },
     async getImg(id) { if (!user) return null; try { const s = await imgRef(id).get(); return s.exists ? s.data().data : null; } catch (e) { return null; } } };
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && user && ready) pull(); else if (document.visibilityState === "hidden" && user && ready) push(); });
+  document.addEventListener("visibilitychange", () => { if (!user || !ready) return; if (document.visibilityState === "visible") { pull(); listen(); } else { clearTimeout(pushT); push(); } });
+  window.addEventListener("focus", () => { if (user && ready) pull(); });
+  window.addEventListener("pagehide", () => { if (user && ready) push(); });
   window.addEventListener("online", () => { if (user && ready) push(); });
 
   draw();
@@ -101,9 +131,9 @@
     firebase.initializeApp(cfg); auth = firebase.auth(); db = firebase.firestore();
     db.enablePersistence({ synchronizeTabs: true }).catch(() => {});
     auth.onAuthStateChanged(async u => {
-      user = u; ready = false; draw();
+      user = u; ready = false; draw(); if (unsub) { unsub(); unsub = null; } lastJson = "";
       if (!u) { P.setSync("solo en este dispositivo"); return; }
-      P.setSync("conectando…"); await pull(); ready = true; await push();
+      P.setSync("conectando…"); await pull(); ready = true; await push(); listen();
     });
   }).catch(() => { btn.textContent = "☁ Sin conexión"; P.setSync("sin conexión: guardado en este dispositivo"); });
 })();
