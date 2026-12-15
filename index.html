@@ -352,7 +352,7 @@ select:focus,input:focus,textarea:focus{outline:none;border-color:var(--red);box
 .tmchips{max-height:126px;overflow:auto}.tmchips .chip{font-size:.76rem;padding:4px 10px}
 .tmbig{font-family:var(--f-mono);font-size:2.8rem;text-align:center;font-variant-numeric:tabular-nums;letter-spacing:-.02em;line-height:1.1;padding:4px 0}
 .tmtoday{border-top:1px solid var(--line);padding-top:10px;display:flex;flex-direction:column;gap:6px}
-.tmrow{display:grid;grid-template-columns:1fr auto auto auto;gap:10px;align-items:center;font-size:.9rem}
+.tmrow{display:grid;grid-template-columns:1fr auto auto 26px;gap:10px;align-items:center;font-size:.9rem}
 .tmrow span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tmx{border:0;background:none;color:var(--muted);cursor:pointer;padding:2px 4px;border-radius:6px}.tmx:hover{color:var(--bad);background:var(--bad-soft)}
 .hbtns{display:flex;gap:6px;align-items:center;flex:none}
@@ -394,6 +394,15 @@ button.tmcol.sel .tmd{color:var(--fg);font-weight:700}
 .tmcats{display:flex;flex-direction:column;gap:8px}
 .tmcat{font-size:.92rem}
 .tmsub{margin:4px 0 0 16px;padding-left:10px;border-left:2px solid var(--line);font-size:.86rem;display:flex;flex-direction:column;gap:2px}
+
+.tmsess summary{cursor:pointer;font-size:.88rem}
+.tmsess[open] summary{margin-bottom:6px}
+.tmsrow{display:grid;grid-template-columns:1fr auto auto 30px;gap:10px;align-items:center;font-size:.9rem;padding:6px 0;border-top:1px solid var(--line)}
+.tmsrow span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tmsrow .tmx{font-size:1rem}
+.tmedit{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.tmedit .tmeL{flex:1;min-width:150px;min-height:38px;padding:6px 10px}
+.tmedit .tmeM{min-height:38px;padding:6px 8px}
 </style>
 
 <header class="top">
@@ -642,7 +651,7 @@ function tmStart(label){
   if(!tmRun)tmRun={label:label||"",acc:0,since:null,started:Date.now()};
   if(!tmRun.since)tmRun.since=Date.now();tmSave();tmPaint()}
 function tmPause(){if(tmRun&&tmRun.since){tmRun.acc+=Date.now()-tmRun.since;tmRun.since=null;tmSave()}tmPaint()}
-function tmStop(quiet){if(!tmRun)return;const ms=tmMs();if(ms>=30000)tmRecord(tmRun.label,tmRun.started,Date.now(),ms);tmRun=null;tmSave();if(!quiet){tmPaint();if(view==="hoy"||view==="graf")render()}}
+function tmStop(quiet){if(!tmRun)return;let ms=tmMs();if(!quiet&&ms>2*3600000){const r=prompt("El cronómetro marca "+fmtDur(ms)+". Si se quedó en marcha sin querer, pon los minutos reales:",Math.round(ms/60000));if(r===null)return;const v=Math.round(+r);if(v>0)ms=v*60000}if(ms>=30000)tmRecord(tmRun.label,tmRun.started,Date.now(),ms);tmRun=null;tmSave();if(!quiet){tmPaint();if(view==="hoy"||view==="graf")render()}}
 function tmDiscard(){tmRun=null;tmSave();tmPaint()}
 function tmDel(id){if(prog.tlog&&prog.tlog[id]){prog.tlog[id]={...prog.tlog[id],del:1,last:Date.now()};save()}}
 const blkLabel=b=>{const p=plan(),l=p.log[dk(new Date())]||{};if(b==="procop"||b==="ivt"){const it=l[b]?String(l[b]).split(" + ").pop():trackItem(b,p.ptr[b]||0);return(b==="procop"?"PROCOP ":"IVASPE ")+it}
@@ -672,12 +681,12 @@ function tmPaint(){const pill=document.getElementById("tmPill"),sh=document.getE
       <div class="row" style="justify-content:center">${run?`<button class="btn" data-tm="pause">❚❚ Pausa</button>`:`<button class="btn primary" data-tm="play">▶ ${paused?"Seguir":"Empezar"}</button>`}
         ${tmRun?`<button class="btn" data-tm="stop">Terminar y guardar</button><button class="btn small" data-tm="discard" style="min-height:42px">Descartar</button>`:""}</div>
       <div class="tmtoday"><div class="row" style="justify-content:space-between"><span class="eyebrow">Hoy</span><b>${fmtDur(tot)}</b></div>
-      ${tl.length?tl.map(x=>`<div class="tmrow"><span>${esc(x.label)}</span><span class="mono muted">${new Date(x.start).toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit"})}</span><b>${fmtDur(x.ms)}</b><button class="tmx" data-tmdel="${x.id}" aria-label="Borrar sesión">✕</button></div>`).join(""):`<p class="muted" style="margin:4px 0 0;font-size:.88rem">Aún no has guardado ninguna sesión hoy.</p>`}</div>
+      ${tl.length?tl.map(x=>`<div class="tmrow"><span>${esc(x.label)}</span><span class="mono muted">${new Date(x.start).toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit"})}</span><b>${fmtDur(x.ms)}</b><button class="tmx" data-tmedit="${x.id}" aria-label="Editar sesión" title="Editar">✎</button></div>`).join(""):`<p class="muted" style="margin:4px 0 0;font-size:.88rem">Aún no has guardado ninguna sesión hoy.</p>`}</div>
       <button class="toggle-it" data-tm="graf">Ver todo el historial en Gráficas →</button>`;
     const inp=sh.querySelector("#tmLabel");inp.oninput=()=>{if(tmRun){tmRun.label=inp.value.trim();clearTimeout(tmLT);tmLT=setTimeout(tmSave,800);const t=pill.querySelector(".tml");if(t)t.textContent=tmRun.label||"Sin etiqueta"}};
     inp.onkeydown=e=>{if(e.key==="Enter"){tmStart(inp.value.trim())}};
     sh.querySelectorAll("[data-tmlab]").forEach(b=>b.onclick=()=>{inp.value=b.dataset.tmlab;tmStart(b.dataset.tmlab)});
-    sh.querySelectorAll("[data-tmdel]").forEach(b=>b.onclick=()=>{tmDel(b.dataset.tmdel);tmPaint()})}
+    sh.querySelectorAll("[data-tmedit]").forEach(b=>b.onclick=()=>{tmEdit=b.dataset.tmedit;tmSel=dk(new Date());tmOpen=false;tmPaint();go("graf");setTimeout(()=>{const t=document.querySelector(".tmedit");t&&t.scrollIntoView({behavior:"smooth",block:"center"})},120)})}
   document.querySelectorAll("#tmDock [data-tm]").forEach(b=>b.onclick=()=>{const a=b.dataset.tm,inp=document.getElementById("tmLabel");
     if(a==="open"){tmOpen=!tmOpen;tmPaint();if(tmOpen&&!tmRun){const i=document.getElementById("tmLabel");i&&i.focus()}}
     else if(a==="close"){tmOpen=false;tmPaint()}
@@ -688,7 +697,7 @@ function tmPaint(){const pill=document.getElementById("tmPill"),sh=document.getE
     else if(a==="graf"){tmOpen=false;tmPaint();go("graf");setTimeout(()=>{const t=document.getElementById("tmStats");t&&t.scrollIntoView({behavior:"smooth",block:"start"})},80)}})}
 const TM_CATS=[["PROCOP",/^procop|^\d\.\d\d|^vest|^pam|^pte/i],["IVASPE",/^ivaspe|^ivt|^E\d/i],["Callejero",/callej/i],["Repaso de Inicio",/repaso|inicio/i],["Psicotécnicos",/psico/i],["Sanitario",/sanit/i],["Otros",/.*/]];
 const tmCat=lb=>TM_CATS.findIndex(([,r])=>r.test(lb||""));
-let tmSel=null,tmLT=null;
+let tmSel=null,tmLT=null,tmEdit=null;
 function timeStatsHtml(){const all=tlogs(),now=new Date(),today=dk(now);const live=tmRun?tmMs():0;
   const sess=all.slice();if(live)sess.push({label:tmRun.label||"Sin etiqueta",ms:live,day:today,end:Date.now(),live:1});
   const dayTot=k=>sess.filter(x=>x.day===k).reduce((a,x)=>a+x.ms,0);
@@ -710,7 +719,10 @@ function timeStatsHtml(){const all=tlogs(),now=new Date(),today=dk(now);const li
     <div class="tmday"><div class="row" style="justify-content:space-between;align-items:baseline"><h3 style="margin:0;font-size:1.05rem">${tmSel===today?"Hoy":selD.toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"long"}).replace(/^./,c=>c.toUpperCase())}</h3><b class="mono">${fmtDur(selT)}</b></div>
     ${selT?`<div class="tmbar">${selC.map(c=>`<i style="flex:${c.ms};background:var(--tc${c.i})" title="${esc(c.n)}: ${fmtDur(c.ms)}"></i>`).join("")}</div>
       <div class="tmcats">${selC.map(c=>`<div class="tmcat"><div class="row" style="justify-content:space-between"><span><i class="tmsw" style="background:var(--tc${c.i})"></i><b>${esc(c.n)}</b></span><span class="mono">${fmtDur(c.ms)} · ${Math.round(100*c.ms/selT)}%</span></div>${c.lb.length>1||c.lb[0][0]!==c.n?`<div class="tmsub">${c.lb.map(([l,v])=>`<div class="row" style="justify-content:space-between"><span>${esc(l)}</span><span class="mono muted">${fmtDur(v)}</span></div>`).join("")}</div>`:""}</div>`).join("")}</div>`
-      :`<p class="muted" style="margin:6px 0 0">Ese día no hay tiempo registrado.</p>`}</div>
+      :`<p class="muted" style="margin:6px 0 0">Ese día no hay tiempo registrado.</p>`}
+    ${selS.length?`<details class="tmsess"${tmEdit?" open":""}><summary class="muted">Sesiones de este día · editar o borrar</summary>${selS.slice().sort((a,b)=>a.start-b.start).map(x=>x.live?`<div class="tmsrow"><span><i class="tmsw" style="background:var(--tc${tmCat(x.label)})"></i>${esc(x.label)}</span><span class="mono muted">en marcha</span><b class="mono">${fmtDur(x.ms)}</b><span></span></div>`
+      :tmEdit===x.id?`<div class="tmedit" data-eid="${x.id}"><input type="text" class="tmeL" value="${esc(x.label)}" list="tmManDl" aria-label="Tema"><label class="row" style="gap:6px;flex:none"><input type="number" class="tmeM" min="1" max="600" value="${Math.round(x.ms/60000)}" style="width:80px" aria-label="Minutos"><span class="muted">min</span></label><div class="row" style="gap:6px;flex:none"><button class="btn small primary" data-tmsave>Guardar</button><button class="btn small" data-tmcancel>Cancelar</button><button class="btn small" data-tmrm style="color:var(--bad)">Borrar</button></div></div>`
+      :`<div class="tmsrow"><span><i class="tmsw" style="background:var(--tc${tmCat(x.label)})"></i>${esc(x.label)}</span><span class="mono muted">${new Date(x.start).toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit"})}</span><b class="mono">${fmtDur(x.ms)}</b><button class="tmx" data-tmed="${x.id}" aria-label="Editar sesión" title="Editar">✎</button></div>`).join("")}</details>`:""}</div>
     <details><summary class="muted" style="cursor:pointer">Total por tema (todas las sesiones)</summary><table class="tmtable" style="margin-top:8px"><thead><tr><th>Tema o tarea</th><th>Sesiones</th><th>Total</th><th>Media</th><th>Última</th></tr></thead><tbody>${rows.map(([lb,b])=>`<tr><td><i class="tmsw" style="background:var(--tc${tmCat(lb)})"></i>${esc(lb)}</td><td class="mono">${b.n}</td><td><b>${fmtDur(b.ms)}</b></td><td class="mono">${fmtDur(b.ms/b.n)}</td><td class="mono muted">${new Date(b.last).toLocaleDateString("es-ES",{day:"numeric",month:"short"})}</td></tr>`).join("")}</tbody></table></details>`
     :`<p class="muted" style="margin:0">Pulsa el botón ⏱ de abajo a la derecha (o el de cada tarea de Hoy) para cronometrar lo que estudias. Cada sesión se guarda con su tema.</p>`}
     <details><summary class="muted" style="cursor:pointer">Añadir una sesión a mano (si se te olvidó el cronómetro)</summary>
@@ -724,6 +736,12 @@ function timeStatsBind(el){const box=el.querySelector("#tmStats");if(!box)return
       if(!cs.length){tip.hidden=true;return}tip.innerHTML=`<b>${new Date(k+"T12:00").toLocaleDateString("es-ES",{weekday:"long",day:"numeric"})}</b>${cs.sort((a,b)=>b[2]-a[2]).map(([n,i,v])=>`<div><i class="tmsw" style="background:var(--tc${i})"></i>${esc(n)}<span class="mono">${fmtDur(v)}</span></div>`).join("")}`;
       tip.hidden=false;const r=c.getBoundingClientRect(),w=box.querySelector(".tmchartwrap").getBoundingClientRect();let x=r.left-w.left+r.width/2-tip.offsetWidth/2;x=Math.max(0,Math.min(x,w.width-tip.offsetWidth));tip.style.left=x+"px"};
     c.onmouseleave=()=>{box.querySelector(".tmtip").hidden=true}});
+  box.querySelectorAll("[data-tmed]").forEach(x=>x.onclick=()=>{tmEdit=x.dataset.tmed;rebind();const i=document.querySelector(".tmedit .tmeM");if(i){i.focus();i.select()}});
+  const ed=box.querySelector(".tmedit");if(ed){const id=ed.dataset.eid,o=prog.tlog[id];
+    const doSave=()=>{const mi=Math.round(+ed.querySelector(".tmeM").value),lb=ed.querySelector(".tmeL").value.trim()||"Sin etiqueta";if(!mi||mi<1)return;prog.tlog[id]={...o,label:lb,ms:mi*60000,start:o.end-mi*60000,last:Date.now()};save();tmEdit=null;rebind()};
+    ed.querySelector("[data-tmsave]").onclick=doSave;ed.querySelectorAll("input").forEach(i=>i.onkeydown=e=>{if(e.key==="Enter")doSave();if(e.key==="Escape"){tmEdit=null;rebind()}});
+    ed.querySelector("[data-tmcancel]").onclick=()=>{tmEdit=null;rebind()};
+    ed.querySelector("[data-tmrm]").onclick=()=>{if(confirm("¿Borrar esta sesión de "+fmtDur(o.ms)+"?")){tmDel(id);tmEdit=null;rebind()}}}
   const m=box.querySelector("#tmManB");if(m)m.onclick=()=>{const lb=box.querySelector("#tmManL").value.trim(),mi=+box.querySelector("#tmManM").value,dd=box.querySelector("#tmManD").value;if(!mi||mi<1)return;
     const base=dd===dk(new Date())?Date.now():new Date(dd+"T20:00").getTime();tmRecord(lb,base-mi*60000,base,mi*60000);tmSel=dd;rebind()}}
 let lastView=null;
