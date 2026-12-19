@@ -403,6 +403,11 @@ button.tmcol.sel .tmd{color:var(--fg);font-weight:700}
 .tmedit{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
 .tmedit .tmeL{flex:1;min-width:150px;min-height:38px;padding:6px 10px}
 .tmedit .tmeM{min-height:38px;padding:6px 8px}
+
+.mmdiff{display:flex;flex-direction:column;gap:2px;font-size:1rem;line-height:1.5}
+.mmdiff mark.miss{background:color-mix(in srgb,var(--bad) 18%,transparent);color:var(--bad);font-weight:700;border-radius:4px;padding:0 3px}
+.mmdiff del{color:var(--muted);text-decoration-color:var(--bad);text-decoration-thickness:2px}
+.mmtip{margin-top:6px;font-size:.9rem;line-height:1.45}
 </style>
 
 <header class="top">
@@ -1358,13 +1363,83 @@ const MM_NIP=[
 ["89","Materia corrosiva o que presenta un grado menor de corrosividad, susceptible de producir una reacción violenta espontánea"],
 ["90","Materia peligrosa desde el punto de vista medioambiental, materias peligrosas diversas","d"],
 ["99","Materias peligrosas diversas transportadas en caliente","d"]];
+// Trampas: NIP que no salen del patrón básico. [grupo, pista que se enseña al corregir]
+const MM_TG={gas:"El gas que se desprende",gas2:"4·2 sin X",menor:"«O que presenta un grado menor de…»",pi:"Los tres paréntesis de inflamación",ls:"«Líquida» / «sólida» en medio",g22:"22 = licuado refrigerado",largo:"Los largos de la clase 3",memo:"De memoria"};
+const MM_TRAP={
+"X462":["gas","Con X y un 4·2, el gas lo pone la cifra del medio: 6 → gases TÓXICOS. Y se queda en «Materia sólida,» a secas, sin «tóxica»."],
+"X482":["gas","Con X y un 4·2, el gas lo pone la cifra del medio: 8 → gases CORROSIVOS. Y se queda en «Materia sólida,» a secas, sin «corrosiva»."],
+"462":["gas2","Sin X: «Materia sólida TÓXICA, que reacciona con el agua desprendiendo gases INFLAMABLES». El 4 no se dice «inflamable»."],
+"482":["gas2","Sin X: «Materia sólida CORROSIVA, que reacciona con el agua desprendiendo gases INFLAMABLES»."],
+"80":["menor","8 seguido de 0, 3, 5, 6 o 9 → «o que presenta un grado menor de corrosividad»."],
+"X80":["menor","8 seguido de 0, 3, 5, 6 o 9 → «o que presenta un grado menor de corrosividad». Con X: «y reacciona peligrosamente con el agua»."],
+"83":["menor","8+3 → lleva «o que presenta un grado menor de corrosividad» y el paréntesis largo (de 23 °C a 60 °C, incluidos los valores límites)."],
+"X83":["menor","Como el 83, y al final «que reacciona peligrosamente con el agua»."],
+"839":["menor","8+3+9 → «grado menor de corrosividad» + paréntesis largo + «, susceptible de producir una reacción violenta espontánea»."],
+"X839":["menor","Como el 839, y al final «y que reacciona peligrosamente con el agua»."],
+"85":["menor","8+5 → «o que presenta un grado menor de corrosividad y comburente (favorece el incendio)»."],
+"856":["menor","Como el 85 y al final «y tóxica»."],
+"86":["menor","8+6 → «o que presenta un grado menor de corrosividad y tóxica»."],
+"89":["menor","8+9 → «o que presenta un grado menor de corrosividad, susceptible de producir una reacción violenta espontánea»."],
+"60":["menor","En la clase 6 solo el 60 y el 69 llevan «o que presenta un grado menor de toxicidad»."],
+"69":["menor","En la clase 6 solo el 60 y el 69 llevan «o que presenta un grado menor de toxicidad»."],
+"33":["pi","33 → «(punto de inflamación INFERIOR A 23 °C)»."],
+"639":["pi","639 y 663 llevan «(punto de inflamación IGUAL O INFERIOR A 60 °C)», no el largo."],
+"663":["pi","639 y 663 llevan «(punto de inflamación IGUAL O INFERIOR A 60 °C)», no el largo."],
+"63":["pi","«Materia tóxica E inflamable» + el largo: (punto de inflamación de 23 °C a 60 °C, incluidos los valores límites)."],
+"638":["pi","Como el 63 y al final «y corrosiva»."],
+"883":["pi","«Materia muy corrosiva e inflamable» + el largo (de 23 °C a 60 °C, incluidos los valores límites). Los 88x no llevan «grado menor»."],
+"623":["ls","«Materia tóxica LÍQUIDA, que reacciona con el agua desprendiendo gases inflamables»."],
+"642":["ls","«Materia tóxica SÓLIDA, que reacciona con el agua desprendiendo gases inflamables»."],
+"823":["ls","«Materia corrosiva LÍQUIDA, que reacciona…». Sin «grado menor»."],
+"842":["ls","«Materia corrosiva SÓLIDA, que reacciona…». Sin «grado menor»."],
+"64":["ls","«Materia tóxica SÓLIDA, inflamable o susceptible de autocalentamiento»."],
+"664":["ls","«Materia muy tóxica SÓLIDA, inflamable o susceptible de autocalentamiento»."],
+"84":["ls","«Materia corrosiva SÓLIDA, inflamable o susceptible de autocalentamiento». Sin «grado menor»."],
+"884":["ls","«Materia muy corrosiva SÓLIDA, inflamable o susceptible de autocalentamiento»."],
+"46":["ls","«Materia sólida inflamable O SUSCEPTIBLE DE AUTOCALENTAMIENTO, tóxica»."],
+"48":["ls","«Materia sólida inflamable O SUSCEPTIBLE DE AUTOCALENTAMIENTO, corrosiva»."],
+"22":["g22","En gases el 22 no es «muy»: es «Gas LICUADO REFRIGERADO, asfixiante»."],
+"223":["g22","22 = licuado refrigerado → «Gas licuado refrigerado, inflamable»."],
+"225":["g22","22 = licuado refrigerado → «Gas licuado refrigerado, comburente (favorece el incendio)»."],
+"30":["largo","Tres alternativas con «o»: líquida inflamable (paréntesis largo) / líquida o sólida fundida con PI superior a 60 °C calentada… / líquida susceptible de autocalentamiento."],
+"36":["largo","En la clase 3 el «grado menor» es de la 2.ª cifra: «…que presenta un grado menor de TOXICIDAD, o materia líquida susceptible de autocalentamiento y tóxica»."],
+"38":["largo","En la clase 3 el «grado menor» es de la 2.ª cifra: «…que presenta un grado menor de CORROSIVIDAD, o materia líquida susceptible de autocalentamiento y corrosiva»."],
+"20":["memo","«Gas asfixiante O QUE NO PRESENTA PELIGRO SUBSIDIARIO»."],
+"238":["memo","Ojo a la coma rara: «Gas, inflamable corrosivo»."],
+"39":["memo","Empieza por «LÍQUIDO inflamable», no por «Materia líquida»."],
+"333":["memo","333 → «Materia líquida PIROFÓRICA»."],
+"43":["memo","43 → «Materia sólida ESPONTÁNEAMENTE inflamable (PIROFÓRICA)»."],
+"X362":["memo","El único con «Y DESPRENDE» en vez de «desprendiendo»."],
+"40":["memo","Cuatro con «o»: inflamable · autorreactiva · susceptible de autocalentamiento · que polimeriza."],
+"423":["memo","Tres alternativas: materia sólida… desprendiendo / sólido inflamable… EMITIENDO / sólidos que experimenta calentamiento espontáneo… emitiendo."],
+"X423":["memo","Usa «SÓLIDO», «DE FORMA PELIGROSA» y «EMITIENDO», tres veces (sólido / sólido inflamable / sólido que experimenta calentamiento espontáneo)."],
+"X432":["memo","«Sólido (pirofórico) inflamable espontáneamente que reacciona DE FORMA PELIGROSA con el agua, EMITIENDO gases inflamables»."],
+"44":["memo","«…que, a una temperatura elevada, se encuentra en estado fundido»."],
+"446":["memo","Como el 44 pero «inflamable Y TÓXICA que, a una temperatura elevada…»."],
+"539":["memo","539 → «Peróxido orgánico inflamable»."],
+"606":["memo","606 → «Materia infecciosa»."],
+"90":["memo","«Materia peligrosa desde el punto de vista medioambiental, materias peligrosas diversas»."],
+"99":["memo","«Materias peligrosas diversas transportadas en caliente»."]};
+// Comparación palabra a palabra (sin tildes, mayúsculas ni signos)
+const mmTok=t=>String(t).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").match(/[a-z0-9ñ]+/g)||[];
+function mmDiff(user,right){
+  const ch=t=>String(t).split(/\s+/).filter(Boolean).map(w=>({w,t:mmTok(w)}));
+  const U=ch(user),R=ch(right),uf=[],rf=[];U.forEach((c,i)=>c.t.forEach(t=>uf.push([t,i])));R.forEach((c,i)=>c.t.forEach(t=>rf.push([t,i])));
+  const n=uf.length,m=rf.length,L=Array.from({length:n+1},()=>new Uint16Array(m+1));
+  for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)L[i][j]=uf[i][0]===rf[j][0]?L[i+1][j+1]+1:Math.max(L[i+1][j],L[i][j+1]);
+  const uok=new Set(),rok=new Set();let i=0,j=0;while(i<n&&j<m){if(uf[i][0]===rf[j][0]){uok.add(i);rok.add(j);i++;j++}else if(L[i+1][j]>=L[i][j+1])i++;else j++}
+  const rbad=new Set(),ubad=new Set();rf.forEach((x,k)=>{if(!rok.has(k))rbad.add(x[1])});uf.forEach((x,k)=>{if(!uok.has(k))ubad.add(x[1])});
+  return{ok:n===m&&uok.size===n,right:R.map((c,k)=>rbad.has(k)?`<mark class="miss">${esc(c.w)}</mark>`:esc(c.w)).join(" "),
+    user:U.map((c,k)=>ubad.has(k)?`<del>${esc(c.w)}</del>`:esc(c.w)).join(" "),pct:m?Math.round(100*rok.size/m):0}}
 const MM_MODES={
   r2n:{label:"Riesgo → NIP",deck:"nip",typed:true},
   n2r:{label:"NIP → riesgo",deck:"nip",typed:false},
   d2c:{label:"Significado → cifra",deck:"dig",typed:true},
-  c2d:{label:"Cifra → significado",deck:"dig",typed:false}};
+  c2d:{label:"Cifra → significado",deck:"dig",typed:false},
+  trap:{label:"Trampas · tal cual",deck:"trap",typed:false}};
 const mmCards=deck=>deck==="dig"
   ?MM_DIG.map(([n,t])=>({num:n,text:t}))
+  :deck==="trap"?MM_NIP.filter(x=>MM_TRAP[x[0]]).map(([n,t])=>({num:n,text:t.replace("¹",""),water:t.includes("¹"),g:MM_TRAP[n][0],tip:MM_TRAP[n][1]}))
   :MM_NIP.map(([n,t,f])=>({num:n,text:t.replace("¹",""),water:t.includes("¹"),d:f==="d",m:f==="m"}));
 let mm={mode:"r2n",only:false,cur:null,phase:"ask",typed:"",ok:0,bad:0,q:""};
 const mmKey=c=>"mm:"+mm.mode+":"+c.num;
@@ -1396,7 +1471,18 @@ function vMmpp(el){
   const deck=mmCards(md.deck),seen=deck.filter(x=>prog.mmpp["mm:"+mm.mode+":"+x.num]),mast=deck.filter(x=>(prog.mmpp["mm:"+mm.mode+":"+x.num]||{}).box>=4);
   const tags=isNip?`${c.d?'<span class="tag ord">Destacado</span>':""}${c.m?'<span class="tag">No estaba en tus capturas</span>':""}`:"";
   let card="";
-  if(md.typed){
+  if(md.deck==="trap"){
+    const r=mm.phase==="ask"?null:mmDiff(mm.typed,c.text);
+    card=`<div class="eyebrow">Escríbelo tal cual · ${Object.keys(MM_TRAP).length} NIP que se salen del patrón</div>
+    <div class="row" style="gap:16px;align-items:center">${adrPlate(c.num,"ONU")}</div>
+    <textarea id="mmta" style="min-height:96px" placeholder="Escribe el riesgo completo, palabra por palabra" ${mm.phase==="ask"?"":"readonly"} spellcheck="false">${esc(mm.typed)}</textarea>`;
+    card+=mm.phase==="ask"?`<div class="row"><button class="btn primary" id="mmchk">Comprobar</button><span class="muted" style="font-size:.85rem">No cuentan tildes, mayúsculas ni comas.</span></div>`
+      :`<div class="mm-fb ${r.ok?"good":"bad"}"><b>${r.ok?"Exacto, palabra por palabra":(r.pct>=70?`Casi: ${r.pct}% de las palabras`:`No: ${r.pct}% de las palabras`)}</b>
+        ${r.ok?"":`<div class="mmdiff"><span class="eyebrow">Correcto</span><div>${r.right}</div>${mm.typed.trim()?`<span class="eyebrow" style="margin-top:6px">Lo tuyo</span><div>${r.user}</div>`:""}</div>`}
+        ${r.ok?`<div class="mm-q" style="font-size:1rem">${esc(c.text)}</div>`:""}${c.water?`<div class="muted" style="font-size:.85rem">${esc(MM_WATER)}</div>`:""}
+        <div class="mmtip"><span class="tag">${esc(MM_TG[c.g])}</span> ${esc(c.tip)}</div></div>
+      <div class="row">${r.ok||mm.phase==="graded"?`<button class="btn primary" id="mmnext">Siguiente</button>`:`<button class="btn" id="mmyes">Lo tenía (fallo menor)</button><button class="btn primary" id="mmno">Siguiente</button>`}</div>`;
+  }else if(md.typed){
     card=`<div class="eyebrow">${isNip?"¿Qué número de peligro (NIP) es?":"¿Qué cifra es?"}</div>
     <div class="mm-q">${esc(c.text)}</div>${tags?`<div class="row">${tags}</div>`:""}
     <form id="mmf" class="row" autocomplete="off"><input id="mmin" class="bigin" inputmode="${isNip?"text":"numeric"}" autocapitalize="characters" spellcheck="false" maxlength="5" value="${esc(mm.typed)}" ${mm.phase==="ask"?"":"readonly"} aria-label="Tu respuesta"><button class="btn primary" type="submit">${mm.phase==="ask"?"Comprobar":"Siguiente"}</button></form>`;
@@ -1438,13 +1524,16 @@ function vMmpp(el){
     mm.typed=v.trim().toUpperCase();const ok=mmNorm(v)===mmNorm(c.num);mmGrade(c,ok);mm.phase=ok?"ok":"bad";render();const b=$("#mmf button");if(b)b.focus()};
   const ta=el.querySelector("#mmta");if(ta)ta.oninput=()=>{mm.typed=ta.value};
   q("#mmshow",()=>{mm.phase="shown";render()});
-  q("#mmyes",()=>{mmGrade(c,true);next()});q("#mmno",()=>{mmGrade(c,false);mm.phase="done";render()});
+  q("#mmchk",()=>{const t=el.querySelector("#mmta").value;if(!t.trim()){el.querySelector("#mmta").focus();return}mm.typed=t;const r=mmDiff(t,c.text);if(r.ok)mmGrade(c,true);mm.phase=r.ok?"graded":"checked";render();const b=$("#mmnext")||$("#mmno");if(b)b.focus()});
+  if(md.deck==="trap"){const t=el.querySelector("#mmta");if(t)t.onkeydown=e=>{if(e.key==="Enter"&&(e.metaKey||e.ctrlKey)){e.preventDefault();const b=$("#mmchk");b&&b.click()}};
+    if(mm.phase==="ask"&&t&&view==="mmpp")setTimeout(()=>t.focus({preventScroll:true}),30)}
+  q("#mmyes",()=>{mmGrade(c,true);next()});q("#mmno",()=>{mmGrade(c,false);if(md.deck==="trap"){next();return}mm.phase="done";render()});
   q("#mmnext",next);
   const tab=el.querySelector("#mmtab");try{if(sessionStorage.getItem("mmtab")==="1")tab.open=true}catch(e){}
   tab.ontoggle=()=>{try{sessionStorage.setItem("mmtab",tab.open?"1":"0")}catch(e){}};
   const rows=el.querySelector("#mmrows"),mq=el.querySelector("#mmq");
   const drawRows=()=>{const s=norm(mm.q);const list=MM_NIP.filter(([n,t])=>!s||norm(n).startsWith(s)||norm(t).includes(s));
-    rows.innerHTML=list.length?`<tbody>${list.map(([n,t,fl])=>`<tr${fl==="d"?' class="hl"':""}><th>${n}</th><td>${esc(t)}${fl==="m"?' <span class="tag">No estaba en tus capturas</span>':""}</td></tr>`).join("")}</tbody>`:'<tbody><tr><td class="muted">Ningún NIP coincide.</td></tr></tbody>'};
+    rows.innerHTML=list.length?`<tbody>${list.map(([n,t,fl])=>`<tr${fl==="d"?' class="hl"':""}><th>${n}</th><td>${esc(t)}${fl==="m"?' <span class="tag">No estaba en tus capturas</span>':""}${MM_TRAP[n]?` <span class="tag ord" title="${esc(MM_TRAP[n][1])}">Trampa · ${esc(MM_TG[MM_TRAP[n][0]])}</span>`:""}</td></tr>`).join("")}</tbody>`:'<tbody><tr><td class="muted">Ningún NIP coincide.</td></tr></tbody>'};
   mq.oninput=()=>{mm.q=mq.value;drawRows()};drawRows();
   if(mm.phase==="ask"){const fi=el.querySelector("#mmin");if(fi&&view==="mmpp")setTimeout(()=>fi.focus({preventScroll:true}),30)}
 }
